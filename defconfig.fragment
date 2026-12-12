@@ -1,0 +1,31 @@
+# Append to buildroot/configs/banana_rgds_defconfig (and banana_rgds_plus_defconfig).
+#
+# scripts/apply-port.sh does this automatically. Only options that Moonlight's
+# Config.in *depends on* have to be listed here: everything else comes in
+# through its select statements.
+#
+# Option names follow Buildroot's Qt5 stack. Verify them once with
+#   make menuconfig        # Target packages > Libraries > Graphics
+# because Buildroot renames Qt5 sub-options between releases; eglfs in
+# particular is the one the launcher depends on at runtime.
+#
+# Buildroot 2026.02.3 has both Qt5 and Qt6, but Qt6 has no quickcontrols2
+# package (package/qt6 has no qt6quickcontrols2), so Qt5 is the only option
+# for Moonlight's QML UI.
+
+# --- Moonlight itself -------------------------------------------------------
+BR2_PACKAGE_MOONLIGHT=y
+
+# --- Qt5 Quick stack required by app/app.pro --------------------------------
+BR2_PACKAGE_QT5BASE=y
+BR2_PACKAGE_QT5BASE_GUI=y
+BR2_PACKAGE_QT5BASE_EGLFS=y
+BR2_PACKAGE_QT5BASE_OPENGLES=y
+BR2_PACKAGE_QT5BASE_FONTCONFIG=y
+BR2_PACKAGE_QT5DECLARATIVE=y
+BR2_PACKAGE_QT5QUICKCONTROLS2=y
+
+# --- Video decode: FFmpeg software H.264/HEVC -------------------------------
+# FFmpeg's default decoder set includes H.264; the package is selected by
+# Config.in. Do not trim it later without re-checking that h264 survives.
+BR2_PACKAGE_FFMPEG=y

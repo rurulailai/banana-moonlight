@@ -1,0 +1,8 @@
+# Build output and caches that must never be committed
+*.log
+dl/
+out/
+
+# Windows
+Thumbs.db
+desktop.ini

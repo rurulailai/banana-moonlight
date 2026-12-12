@@ -1,0 +1,183 @@
+name: build
+
+# Builds the Moonlight port on GitHub's runners, because the port needs a
+# Linux host with ~30 GB of disk that this Windows machine does not have.
+#
+#   package  -> make moonlight-rgds       (toolchain + Qt5 + deps + moonlight)
+#   image    -> make rgds                 (full flashable card image)
+#
+# "package" is the fast outer loop and produces the target binary, which is
+# enough to fix the build itself. "image" is what you flash to the handheld.
+#
+# Notes on the two non-obvious steps:
+#  - BananaLinux pins Buildroot 2026.02.3 and clones it into .buildroot/; the
+#    defconfig step below mirrors its own Makefile rule, so a wrong Kconfig
+#    symbol fails before anything is compiled.
+#  - BananaLinux's Makefile uses absolute paths for output/<board>/.config, so
+#    `make output/rgds/.config` does not match its rule; calling Buildroot
+#    directly is what its `make rgds` does internally.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "package = only Moonlight and its deps; image = full card image"
+        type: choice
+        options:
+          - package
+          - image
+        default: package
+      handheld:
+        description: "handheld"
+        type: choice
+        options:
+          - rgds
+          - rgds-plus
+        default: rgds
+      banana_ref:
+        description: "BananaLinux ref (tag or branch)"
+        type: string
+        default: main
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}-${{ github.event.inputs.mode || 'package' }}-${{ github.event.inputs.handheld || 'rgds' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      MODE: ${{ github.event.inputs.mode || 'package' }}
+      HANDHELD: ${{ github.event.inputs.handheld || 'rgds' }}
+      BANANA_REF: ${{ github.event.inputs.banana_ref || 'main' }}
+      # Keep Buildroot's downloads out of the build tree so the cache can hold
+      # them; a warm cache turns an hour of downloading into minutes.
+      BR2_DL_DIR: ${{ github.workspace }}/dl
+
+    steps:
+      # ubuntu-24.04 has ~14 GB on /, which a Buildroot tree does not fit in.
+      # This grows / onto the larger /mnt volume before anything is cloned.
+      - name: Grow the filesystem onto /mnt
+        uses: easimon/maximize-build-space@v10
+        with:
+          root-reserve-mb: 8192
+          temp-reserve-mb: 2048
+          remove-dotnet: true
+          remove-android: true
+          remove-haskell: true
+          remove-codeql: true
+          remove-docker-images: true
+
+      - name: Check out this port
+        uses: actions/checkout@v4
+        with:
+          path: port
+
+      - name: Check out BananaLinux
+        uses: actions/checkout@v4
+        with:
+          repository: Bananalinux/BananaLinux
+          ref: ${{ env.BANANA_REF }}
+          path: BananaLinux
+
+      - name: Apply the port
+        run: sh port/scripts/apply-port.sh "$PWD/BananaLinux" "$PWD/port"
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            unzip rsync cpio python3-dev swig libgnutls28-dev \
+            perl file wget ca-certificates
+
+      - name: Restore Buildroot downloads
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: dl-${{ env.BANANA_REF }}-${{ hashFiles('BananaLinux/buildroot/configs/*') }}
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.buildroot-ccache
+          key: ccache-${{ env.BANANA_REF }}-${{ env.HANDHELD }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ env.BANANA_REF }}-${{ env.HANDHELD }}-
+
+      - name: Configure (defconfig, no compilation)
+        working-directory: BananaLinux
+        run: |
+          set -eu
+          br=$(sed -n 's/^BUILDROOT_VERSION *= *//p' Makefile)
+          test -n "$br" || { echo "::error::BUILDROOT_VERSION not found in Makefile"; exit 1; }
+          echo "Buildroot $br"
+          if [ ! -f .buildroot/Makefile ]; then
+            git clone --depth 1 --branch "$br" https://github.com/buildroot/buildroot .buildroot
+          fi
+          defconfig="banana_${HANDHELD//-/_}_defconfig"
+          make -C .buildroot \
+            O="$PWD/output/$HANDHELD" \
+            BR2_EXTERNAL="$PWD/buildroot" \
+            "$defconfig" 2>&1 | tee ../configure.log
+
+      - name: Check the configuration
+        working-directory: BananaLinux
+        run: sh ../port/scripts/check-config.sh "output/$HANDHELD/.config"
+
+      - name: Build
+        working-directory: BananaLinux
+        run: |
+          set -o pipefail
+          if [ "$MODE" = "image" ]; then
+            make "$HANDHELD" 2>&1 | tee ../build.log
+          else
+            make "moonlight-$HANDHELD" 2>&1 | tee ../build.log
+          fi
+
+      - name: Check the result
+        working-directory: BananaLinux
+        run: |
+          set -eu
+          if [ "$MODE" = "image" ]; then
+            ls -l "output/$HANDHELD/images/"
+            exit 0
+          fi
+          bin="output/$HANDHELD/target/usr/bin/moonlight"
+          test -x "$bin" || { echo "::error::$bin was not produced"; exit 1; }
+          file "$bin" | tee ../binary.txt
+          grep -q 'aarch64' ../binary.txt || {
+            echo "::error::$bin is not an aarch64 binary"
+            exit 1
+          }
+
+      - name: Collect artifacts
+        if: always()
+        run: |
+          mkdir -p out
+          cp build.log out/ 2>/dev/null || true
+          cp configure.log out/ 2>/dev/null || true
+          cp binary.txt out/ 2>/dev/null || true
+          cp "BananaLinux/output/$HANDHELD/.config" out/applied-config 2>/dev/null || true
+          if [ "$MODE" = "image" ]; then
+            cp BananaLinux/output/"$HANDHELD"/images/*.img.gz out/ 2>/dev/null || true
+          else
+            cp "BananaLinux/output/$HANDHELD/target/usr/bin/moonlight" out/ 2>/dev/null || true
+          fi
+          du -sh out/* 2>/dev/null || true
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: banana-moonlight-${{ env.MODE }}-${{ env.HANDHELD }}
+          path: out/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: warn
