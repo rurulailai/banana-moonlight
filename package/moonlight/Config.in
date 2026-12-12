@@ -9,17 +9,26 @@ config BR2_PACKAGE_MOONLIGHT
 	# so the gate has to be the menuconfig, not BR2_PACKAGE_QT5BASE.
 	# eglfs is required at runtime (the launcher sets QT_QPA_PLATFORM=eglfs)
 	# and is what makes video able to take the display through KMS.
+	#
+	# Everything here is `depends on`, never `select`: qt5svg and
+	# qt5graphicaleffects themselves select BR2_PACKAGE_QT5BASE_GUI (and
+	# qt5declarative), so selecting them from here created kconfig loops:
+	#   BR2_PACKAGE_MOONLIGHT depends on QT5BASE_GUI
+	#   QT5BASE_GUI is selected by QT5SVG
+	#   QT5SVG is selected by MOONLIGHT     <- cycle
+	# The same shape exists between SDL2 and FFMPEG (FFMPEG_FFPLAY selects
+	# SDL2, SDL2 selects FFMPEG), which is why FFmpeg is a dependency too.
 	depends on BR2_PACKAGE_QT5
 	depends on BR2_PACKAGE_QT5BASE_GUI
 	depends on BR2_PACKAGE_QT5BASE_EGLFS
 	depends on BR2_PACKAGE_QT5DECLARATIVE
 	depends on BR2_PACKAGE_QT5QUICKCONTROLS2
+	depends on BR2_PACKAGE_QT5SVG
+	depends on BR2_PACKAGE_QT5GRAPHEFFECTS
 	depends on BR2_PACKAGE_SDL2
-	select BR2_PACKAGE_QT5SVG
-	select BR2_PACKAGE_QT5GRAPHEFFECTS
+	depends on BR2_PACKAGE_FFMPEG
 	select BR2_PACKAGE_SDL2_TTF
 	select BR2_PACKAGE_SDL2_KMSDRM
-	select BR2_PACKAGE_FFMPEG
 	select BR2_PACKAGE_OPENSSL
 	select BR2_PACKAGE_OPUS
 	select BR2_PACKAGE_LIBDRM
@@ -30,8 +39,7 @@ config BR2_PACKAGE_MOONLIGHT
 	  Built for BananaOS's console-style setup: the QML UI runs on Qt's
 	  eglfs platform and video is drawn through SDL2's kmsdrm driver with
 	  FFmpeg software decoding. There is no hardware H.264 path for the
-	  RK3568's rkvdec in upstream Moonlight; see readme in the port
-	  directory.
+	  RK3568's rkvdec in upstream Moonlight; see the port README.
 
 	  https://github.com/moonlight-stream/moonlight-qt
 

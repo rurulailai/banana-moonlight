@@ -174,14 +174,19 @@ BananaOS 的 Makefile 给了两个现成的抓手，CI 就是照它写的：
 
 ### 第一次跑最可能挂在哪
 
-按可能性排序，都是这个包本身的常见病，不是环境问题：
+两次 CI 失败已经有结论，记在这里免得复发：
 
-1. ~~`BR2_PACKAGE_QT5BASE_OPENGLES` / `BR2_PACKAGE_QT5BASE_EGLFS` 名字对不上~~ —— 已确认并修好：Qt5 整体被 `BR2_PACKAGE_QT5` 门控，GL API 符号是 `BR2_PACKAGE_QT5BASE_OPENGL_ES2`；`check-config.sh` 会逐行点名；
+- **`select` 会造出递归依赖。** kconfig 报 `recursive dependency detected` 时，链条是 `MOONLIGHT depends on QT5BASE_GUI` → `QT5BASE_GUI selected by QT5SVG` → `QT5SVG selected by MOONLIGHT`。规则：本包只对“叶子”包用 `select`（opus、openssl、libdrm、sdl2_ttf、sdl2_kmsdrm），凡是自己还会 `select` 本包所依赖项的（qt5svg、qt5graphicaleffects、ffmpeg），一律改成 `depends on` 并在 defconfig 里显式打开。SDL2 与 FFmpeg 之间本来就互相 `select`，所以 FFmpeg 更不能由本包 `select`。
+- **qmake 必须显式给 `.pro` 文件。** 只传 `CONFIG+=...` 和 `PREFIX=` 时，Qt 5.15 的 qmake 会打印用法说明并以 1 退出（CI 里表现为 `.stamp_configured Error 1`，日志只有一大段 usage）。`moonlight.mk` 现在会自己找 `.pro`（兼容解包多一层目录），把目录记进 `.qmake-dir`，build 和 install 都用同一个目录。
+
+按可能性排序，仍然可能遇到的是：
+
+1. moonlight 自身用 Qt6-only API（官方只测 Qt6），报 `error:` 的是它，需要 `patches/0001-qt5-compat.patch`；
 2. moonlight 的 qmake 没识别到 `libavcodec` 或 `libdrm`（`.mk` 里靠 `pkg-config` 自动探测），表现为链接期缺 `-lavcodec`；
-3. QML 模块缺失：`QtQuick.Controls 2` 或 `QtGraphicalEffects` 没装进 target，表现为运行时 `module "QtQuick.Controls" is not installed`；
+3. QML 运行时模块缺失：`QtQuick.Controls 2` 或 `QtGraphicalEffects`（Qt5 是 1.15，Qt6 是 `Qt5Compat.GraphicalEffects`）没装进 target，表现为运行时 `module "QtQuick.Controls" is not installed`；
 4. `make install INSTALL_ROOT=$(TARGET_DIR)` 把文件装到了预期之外的位置（上游的 INSTALLS 里有 `.desktop` 和 appdata）。
 
-这四条都能从 `out/build.log` 和 `out/apply-config` 直接定位。
+这四条都能从 `out/build.log` 和 `out/applied-config` 直接定位。
 
 ---
 

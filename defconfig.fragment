@@ -16,9 +16,10 @@
 #                     mesa3d-panfrost provides libEGL and libGLES)
 #   GL API choice   : BR2_PACKAGE_QT5BASE_OPENGL_ES2  (there is no
 #                     BR2_PACKAGE_QT5BASE_OPENGLES symbol)
-
-# --- Moonlight itself -------------------------------------------------------
-BR2_PACKAGE_MOONLIGHT=y
+#
+# Order matters in this file: the Qt5 gate and its modules come first, Moonlight
+# last, so that when kconfig reads BR2_PACKAGE_MOONLIGHT=y its dependencies are
+# already satisfiable.
 
 # --- Qt5 Quick stack required by app/app.pro --------------------------------
 BR2_PACKAGE_QT5=y
@@ -29,8 +30,13 @@ BR2_PACKAGE_QT5BASE_FONTCONFIG=y
 BR2_PACKAGE_QT5DECLARATIVE=y
 BR2_PACKAGE_QT5QUICKCONTROLS2=y
 BR2_PACKAGE_QT5SVG=y
+BR2_PACKAGE_QT5GRAPHEFFECTS=y
 
 # --- Video decode: FFmpeg software H.264/HEVC -------------------------------
-# FFmpeg's default decoder set includes H.264; the package is selected by
-# Config.in. Do not trim it later without re-checking that h264 survives.
+# A "depends on" in Config.in and never a "select": SDL2 and FFmpeg select each
+# other's options in Buildroot 2026.02 (FFMPEG_FFPLAY -> SDL2 -> FFMPEG), so a
+# select from Moonlight produced a kconfig recursive-dependency error.
 BR2_PACKAGE_FFMPEG=y
+
+# --- Moonlight itself (last: its dependencies are set above) ----------------
+BR2_PACKAGE_MOONLIGHT=y

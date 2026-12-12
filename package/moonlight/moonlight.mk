@@ -48,26 +48,36 @@ MOONLIGHT_QMAKE_OPTS = \
 	CONFIG+=config_EGL \
 	PREFIX=/usr
 
-# The QML UI is compiled into the binary (app/qml.qrc), but the QML modules it
-# imports (QtQuick, QtQuick.Controls 2, QtGraphicalEffects, QtSvg) have to be
-# present in the target rootfs at runtime. qt5declarative/qt5quickcontrols2/
-# qt5svg/qt5graphicaleffects below provide them.
-
+# qmake must be pointed at the project file explicitly. With only
+# CONFIG+=/PREFIX= arguments and no file, qmake (Qt 5.15) prints its usage text
+# and exits 1 - which is exactly how the second CI run failed at
+# .stamp_configured. The search also covers a tarball that unpacks with an extra
+# directory level, and records where it found the project so build/install use
+# the same directory.
 define MOONLIGHT_CONFIGURE_CMDS
-	(cd $(@D) && $(TARGET_MAKE_ENV) $(HOST_DIR)/bin/qmake $(MOONLIGHT_QMAKE_OPTS))
+	pro="$$(ls $(@D)/moonlight-qt.pro $(@D)/*.pro $(@D)/*/*.pro 2>/dev/null | head -n1)"; \
+	if [ -z "$$pro" ]; then \
+		echo "moonlight: no .pro file found under $(@D)"; \
+		ls -la $(@D); \
+		exit 1; \
+	fi; \
+	dir="$$(dirname "$$pro")"; \
+	echo "moonlight: qmake on $$pro"; \
+	echo "$$dir" > $(@D)/.qmake-dir; \
+	cd "$$dir" && $(TARGET_MAKE_ENV) $(HOST_DIR)/bin/qmake "$$(basename "$$pro")" $(MOONLIGHT_QMAKE_OPTS)
 endef
 
 # Upstream's root .pro is a SUBDIRS project with debug_and_release; the release
 # target is what their own build scripts run (scripts/build-appimage.sh).
 define MOONLIGHT_BUILD_CMDS
-	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) release
+	$(TARGET_MAKE_ENV) $(MAKE) -C "$$(cat $(@D)/.qmake-dir)" release
 endef
 
 # Use upstream's install rules instead of copying a guessed binary path: with
 # debug_and_release + SUBDIRS the output can end up in app/release/, and the
 # rules also place the .desktop, icon and appdata files.
 define MOONLIGHT_INSTALL_TARGET_CMDS
-	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) install INSTALL_ROOT=$(TARGET_DIR)
+	$(TARGET_MAKE_ENV) $(MAKE) -C "$$(cat $(@D)/.qmake-dir)" install INSTALL_ROOT=$(TARGET_DIR)
 	$(INSTALL) -D -m 0755 $(MOONLIGHT_PKGDIR)/moonlight-run.sh \
 		$(TARGET_DIR)/usr/bin/moonlight-run
 endef
