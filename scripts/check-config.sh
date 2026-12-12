@@ -2,9 +2,13 @@
 #
 # Check that a configured BananaOS build tree really enables Moonlight and the
 # parts it needs. Run it after the defconfig step, before the long build, so a
-# typo in a symbol name fails in seconds instead of an hour.
+# wrong symbol name fails in seconds instead of an hour.
 #
 #   sh scripts/check-config.sh output/rgds/.config
+#
+# The list below is what Buildroot 2026.02.3 actually defines; Qt5 symbols only
+# exist once BR2_PACKAGE_QT5 (the menuconfig) is on, which is the trap the first
+# CI run fell into.
 
 set -eu
 
@@ -17,8 +21,12 @@ cfg=${1:?usage: check-config.sh <output/<board>/.config>}
 missing=0
 for sym in \
 	BR2_PACKAGE_MOONLIGHT \
+	BR2_PACKAGE_QT5 \
 	BR2_PACKAGE_QT5BASE \
 	BR2_PACKAGE_QT5BASE_GUI \
+	BR2_PACKAGE_QT5BASE_EGLFS \
+	BR2_PACKAGE_QT5BASE_OPENGL \
+	BR2_PACKAGE_QT5BASE_OPENGL_ES2 \
 	BR2_PACKAGE_QT5DECLARATIVE \
 	BR2_PACKAGE_QT5QUICKCONTROLS2 \
 	BR2_PACKAGE_QT5SVG \
@@ -35,21 +43,29 @@ do
 	fi
 done
 
-# eglfs is the Qt platform plugin the launcher asks for. Its Kconfig symbol
-# name is not stable across Buildroot releases, so this is a warning: if it is
-# absent, run `make menuconfig` and look under Qt5 gui module.
-if grep -q '^BR2_PACKAGE_QT5BASE_EGLFS=y$' "$cfg"; then
-	echo "ok      BR2_PACKAGE_QT5BASE_EGLFS"
+# eglfs needs EGL from Mesa; libGLES then decides which GL API Qt picks.
+for sym in BR2_PACKAGE_HAS_LIBEGL BR2_PACKAGE_HAS_LIBGLES BR2_PACKAGE_HAS_LIBGBM; do
+	if grep -q "^${sym}=y$" "$cfg"; then
+		echo "ok      $sym"
+	else
+		echo "MISSING $sym"
+		missing=$((missing + 1))
+	fi
+done
+
+# Report what the build will actually link against; not fatal, just evidence.
+me=$(grep -E '^BR2_PACKAGE_MESA3D[A-Z0-9_]*=y$' "$cfg" || true)
+if [ -n "$me" ]; then
+	echo "mesa    $(echo "$me" | tr '\n' ' ')"
 else
-	echo "WARN    BR2_PACKAGE_QT5BASE_EGLFS is not set:"
-	echo "        Qt would have no eglfs platform plugin and the launcher's"
-	echo "        QT_QPA_PLATFORM=eglfs would fail. Check the symbol name in"
-	echo "        menuconfig (Qt5 gui module > eglfs)."
+	echo "WARN    no BR2_PACKAGE_MESA3D* option is on: Qt has no GL backend"
 fi
 
 if [ "$missing" -ne 0 ]; then
 	echo
 	echo "error: $missing required option(s) are missing from $cfg" >&2
+	echo "hint: Qt5 symbols are only defined when BR2_PACKAGE_QT5=y is in the" >&2
+	echo "      defconfig. Check the applied-config artifact for the rest." >&2
 	exit 1
 fi
 

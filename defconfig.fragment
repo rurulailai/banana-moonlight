@@ -1,29 +1,34 @@
 # Append to buildroot/configs/banana_rgds_defconfig (and banana_rgds_plus_defconfig).
 #
-# scripts/apply-port.sh does this automatically. Only options that Moonlight's
-# Config.in *depends on* have to be listed here: everything else comes in
-# through its select statements.
+# scripts/apply-port.sh does this automatically.
 #
-# Option names follow Buildroot's Qt5 stack. Verify them once with
-#   make menuconfig        # Target packages > Libraries > Graphics
-# because Buildroot renames Qt5 sub-options between releases; eglfs in
-# particular is the one the launcher depends on at runtime.
+# IMPORTANT - Buildroot 2026.02's Qt5 layout:
+#   The whole of Qt5 sits under a single `menuconfig BR2_PACKAGE_QT5` and every
+#   qt5* symbol is only defined inside `if BR2_PACKAGE_QT5`. Writing
+#   BR2_PACKAGE_QT5BASE=y without BR2_PACKAGE_QT5=y first makes kconfig drop all
+#   of them silently, which is exactly what the first CI run hit.
+#   BR2_PACKAGE_QT5BASE is therefore not set here: BR2_PACKAGE_QT5 selects it.
 #
-# Buildroot 2026.02.3 has both Qt5 and Qt6, but Qt6 has no quickcontrols2
-# package (package/qt6 has no qt6quickcontrols2), so Qt5 is the only option
-# for Moonlight's QML UI.
+# Other names verified against Buildroot 2026.02.3 (package/qt5/qt5base/Config.in):
+#   gui module      : BR2_PACKAGE_QT5BASE_GUI
+#   eglfs plugin    : BR2_PACKAGE_QT5BASE_EGLFS   (depends on HAS_LIBEGL, and
+#                     selects BR2_PACKAGE_QT5BASE_OPENGL; BananaOS's
+#                     mesa3d-panfrost provides libEGL and libGLES)
+#   GL API choice   : BR2_PACKAGE_QT5BASE_OPENGL_ES2  (there is no
+#                     BR2_PACKAGE_QT5BASE_OPENGLES symbol)
 
 # --- Moonlight itself -------------------------------------------------------
 BR2_PACKAGE_MOONLIGHT=y
 
 # --- Qt5 Quick stack required by app/app.pro --------------------------------
-BR2_PACKAGE_QT5BASE=y
+BR2_PACKAGE_QT5=y
 BR2_PACKAGE_QT5BASE_GUI=y
 BR2_PACKAGE_QT5BASE_EGLFS=y
-BR2_PACKAGE_QT5BASE_OPENGLES=y
+BR2_PACKAGE_QT5BASE_OPENGL_ES2=y
 BR2_PACKAGE_QT5BASE_FONTCONFIG=y
 BR2_PACKAGE_QT5DECLARATIVE=y
 BR2_PACKAGE_QT5QUICKCONTROLS2=y
+BR2_PACKAGE_QT5SVG=y
 
 # --- Video decode: FFmpeg software H.264/HEVC -------------------------------
 # FFmpeg's default decoder set includes H.264; the package is selected by

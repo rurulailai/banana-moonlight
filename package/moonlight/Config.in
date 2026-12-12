@@ -5,11 +5,13 @@ config BR2_PACKAGE_MOONLIGHT
 	depends on BR2_INSTALL_LIBSTDCPP
 	depends on BR2_TOOLCHAIN_GCC_AT_LEAST_8
 	# Qt Quick (QML) UI: core/quick/quickcontrols2/svg, see app/app.pro.
-	# BR2_PACKAGE_QT5BASE_EGLFS is deliberately not a dependency here: its
-	# exact symbol name drifts between Buildroot releases, so the defconfig
-	# sets it and scripts/check-config.sh reports when it is missing.
-	depends on BR2_PACKAGE_QT5BASE
+	# Buildroot 2026.02 keeps every qt5* symbol inside `if BR2_PACKAGE_QT5`,
+	# so the gate has to be the menuconfig, not BR2_PACKAGE_QT5BASE.
+	# eglfs is required at runtime (the launcher sets QT_QPA_PLATFORM=eglfs)
+	# and is what makes video able to take the display through KMS.
+	depends on BR2_PACKAGE_QT5
 	depends on BR2_PACKAGE_QT5BASE_GUI
+	depends on BR2_PACKAGE_QT5BASE_EGLFS
 	depends on BR2_PACKAGE_QT5DECLARATIVE
 	depends on BR2_PACKAGE_QT5QUICKCONTROLS2
 	depends on BR2_PACKAGE_SDL2
@@ -33,8 +35,9 @@ config BR2_PACKAGE_MOONLIGHT
 
 	  https://github.com/moonlight-stream/moonlight-qt
 
-comment "moonlight needs Qt5 with Quick, QuickControls2 and C++"
+comment "moonlight needs Qt5 with Quick, QuickControls2, eglfs and C++"
 	depends on BR2_USE_MMU
 	depends on !BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS || \
-		!BR2_PACKAGE_QT5BASE || !BR2_PACKAGE_QT5BASE_GUI || \
-		!BR2_PACKAGE_QT5DECLARATIVE || !BR2_PACKAGE_QT5QUICKCONTROLS2
+		!BR2_PACKAGE_QT5 || !BR2_PACKAGE_QT5BASE_GUI || \
+		!BR2_PACKAGE_QT5BASE_EGLFS || !BR2_PACKAGE_QT5DECLARATIVE || \
+		!BR2_PACKAGE_QT5QUICKCONTROLS2

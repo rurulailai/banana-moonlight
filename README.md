@@ -142,7 +142,9 @@ BananaOS 的 Makefile 给了两个现成的抓手，CI 就是照它写的：
 - 固定 Buildroot **2026.02.3**，克隆到 `.buildroot/`；
 - 每个板子都有通用目标 `make <target>-rgds`，所以 **`make moonlight-rgds` 只编工具链 + Qt5 + 依赖 + Moonlight**，不出整机镜像，迭代快得多。
 
-另外，Buildroot 2026.02.3 里 Qt5 和 Qt6 都在，但 **`package/qt6` 没有 quickcontrols2**，所以 Qt5 是唯一可行选择（这也解释了为什么 `Config.in` 依赖 `qt5quickcontrols2`）。
+另外，Buildroot 2026.02.3 里 Qt5 和 Qt6 都在，但 **`package/qt6` 没有 quickcontrols2**，所以 Qt5 是唯一可行选择（这也是 `Config.in` 依赖 `qt5quickcontrols2` 的原因）。
+
+⚠️ **第一次 CI 就栽在这上面，记下来避免复发：** 2026.02 起 Qt5 被收进单个 `menuconfig BR2_PACKAGE_QT5`，所有 `qt5*` 符号只在 `if BR2_PACKAGE_QT5` 内定义。defconfig 里如果只写 `BR2_PACKAGE_QT5BASE=y` 而不先写 `BR2_PACKAGE_QT5=y`，kconfig 会**静默丢弃**全部 Qt5 选项，`BR2_PACKAGE_MOONLIGHT` 因为依赖不成立也跟着消失。另外两个易错名：EGL 的 API 选择符号是 `BR2_PACKAGE_QT5BASE_OPENGL_ES2`（不存在 `_OPENGLES`），eglfs 需要 `BR2_PACKAGE_HAS_LIBEGL`（由 BananaOS 的 `mesa3d-panfrost` 提供）。
 
 ### 用法
 
@@ -174,7 +176,7 @@ BananaOS 的 Makefile 给了两个现成的抓手，CI 就是照它写的：
 
 按可能性排序，都是这个包本身的常见病，不是环境问题：
 
-1. `BR2_PACKAGE_QT5BASE_OPENGLES` / `BR2_PACKAGE_QT5BASE_EGLFS` 名字对不上 Buildroot 2026.02 的实际符号 —— `check-config.sh` 会直接点名；
+1. ~~`BR2_PACKAGE_QT5BASE_OPENGLES` / `BR2_PACKAGE_QT5BASE_EGLFS` 名字对不上~~ —— 已确认并修好：Qt5 整体被 `BR2_PACKAGE_QT5` 门控，GL API 符号是 `BR2_PACKAGE_QT5BASE_OPENGL_ES2`；`check-config.sh` 会逐行点名；
 2. moonlight 的 qmake 没识别到 `libavcodec` 或 `libdrm`（`.mk` 里靠 `pkg-config` 自动探测），表现为链接期缺 `-lavcodec`；
 3. QML 模块缺失：`QtQuick.Controls 2` 或 `QtGraphicalEffects` 没装进 target，表现为运行时 `module "QtQuick.Controls" is not installed`；
 4. `make install INSTALL_ROOT=$(TARGET_DIR)` 把文件装到了预期之外的位置（上游的 INSTALLS 里有 `.desktop` 和 appdata）。
