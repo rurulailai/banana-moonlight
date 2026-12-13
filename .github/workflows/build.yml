@@ -157,8 +157,12 @@ jobs:
             exit 1
           }
 
-      # Surface the interesting lines on the run page itself, so a failure can be
-      # diagnosed without downloading the whole log artifact.
+      # Surface the real failure. Two traps this step now avoids:
+      #  - Qt's configure runs dozens of compile probes that fail by design
+      #    (CET, -mrdrnd, gdbus, libudev ...). They are logged with a "> "
+      #    prefix and must not be mistaken for build errors.
+      #  - GitHub keeps at most 10 annotations per step, so only ONE line is
+      #    annotated; the context is printed into the step log instead.
       - name: Summarise errors
         if: failure()
         working-directory: BananaLinux
@@ -170,17 +174,27 @@ jobs:
             echo "no build log was produced"
             exit 0
           fi
-          sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^[0-9T:.Z-]*Z //' "$log" \
-            | grep -nE 'error:|Error [0-9]|\*\*\* |undefined reference|No rule to make|fatal error|recursive dependency|not found' \
-            | tail -n 40 > ../errors.txt || true
-          if [ -s ../errors.txt ]; then
-            while IFS= read -r line; do
-              echo "::error::$line"
-            done < ../errors.txt
+          clean=../build.clean.log
+          sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^[0-9T:.Z-]*Z //' "$log" > "$clean"
+          echo "log lines: $(wc -l < "$clean")"
+
+          n=$(grep -nE '^make(\[[0-9]+\])?: \*\*\* .*(Error|No rule)' "$clean" \
+              | tail -n1 | cut -d: -f1 || true)
+          if [ -n "${n:-}" ]; then
+            echo "::error::build failed around log line $n"
+            start=$(( n > 80 ? n - 80 : 1 ))
+            echo "----- context -----"
+            sed -n "${start},${n}p" "$clean" | grep -vE '^[[:space:]]*>' | tail -n 40
+            echo "----- package that was building -----"
+            grep -E '^>>> ' "$clean" | tail -n 5
           else
-            echo "no error-like lines matched; tail of the log:"
-            tail -n 30 "$log" | sed -e 's/\x1b\[[0-9;]*m//g'
+            echo "no make error line found; last 60 lines:"
+            tail -n 60 "$clean"
           fi
+
+          echo "----- last 30 lines of the whole log -----"
+          tail -n 30 "$clean"
+          rm -f "$clean"
 
       - name: Collect artifacts
         if: always()

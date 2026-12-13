@@ -26,13 +26,24 @@ MOONLIGHT_SOURCE = MoonlightSrc-$(MOONLIGHT_VERSION).tar.gz
 MOONLIGHT_LICENSE = GPL-3.0+
 MOONLIGHT_LICENSE_FILES = LICENSE
 
+# This release tarball has NO top-level directory: its entries are
+# "moonlight-qt.pro", "app/app.pro", "globaldefs.pri", ".github/...". Buildroot's
+# default extraction strips one path component, which flattens app/ into the
+# build directory and deletes moonlight-qt.pro outright (a single component
+# leaves nothing), so qmake can never find the project - the symptom was
+# ".stamp_configured Error 1" after "moonlight-qt.pro not found". Extract the
+# archive exactly as it is instead.
+define MOONLIGHT_EXTRACT_CMDS
+	gzip -d -c $(MOONLIGHT_DL_DIR)/$(MOONLIGHT_SOURCE) | \
+		$(TAR) --no-same-owner -xf - -C $(@D)
+endef
+
 MOONLIGHT_DEPENDENCIES = \
 	host-pkgconf \
 	qt5base \
 	qt5declarative \
 	qt5quickcontrols2 \
 	qt5svg \
-	qt5graphicaleffects \
 	sdl2 \
 	sdl2_ttf \
 	ffmpeg \
@@ -40,12 +51,23 @@ MOONLIGHT_DEPENDENCIES = \
 	opus \
 	libdrm
 
+# The image has no X11, no Wayland, no VA-API/VDPAU and no Vulkan, so every
+# optional renderer probe is disabled explicitly instead of being left to
+# pkg-config: a stray .pc file in staging would otherwise pull in a renderer
+# that cannot work here. libdrm stays enabled - that is the DRM renderer and the
+# DRM-master hooks a KMS-only system needs.
 MOONLIGHT_QMAKE_OPTS = \
 	CONFIG+=release \
 	CONFIG+=disable-prebuilts \
 	CONFIG+=embedded \
 	CONFIG+=gpuslow \
 	CONFIG+=config_EGL \
+	CONFIG+=disable-x11 \
+	CONFIG+=disable-wayland \
+	CONFIG+=disable-libva \
+	CONFIG+=disable-libvdpau \
+	CONFIG+=disable-mmal \
+	CONFIG+=disable-libplacebo \
 	PREFIX=/usr
 
 # qmake must be pointed at the project file explicitly: with only

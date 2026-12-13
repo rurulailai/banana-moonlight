@@ -10,9 +10,9 @@ config BR2_PACKAGE_MOONLIGHT
 	# eglfs is required at runtime (the launcher sets QT_QPA_PLATFORM=eglfs)
 	# and is what makes video able to take the display through KMS.
 	#
-	# Everything here is `depends on`, never `select`: qt5svg and
-	# qt5graphicaleffects themselves select BR2_PACKAGE_QT5BASE_GUI (and
-	# qt5declarative), so selecting them from here created kconfig loops:
+	# Everything here is `depends on`, never `select`: qt5svg itself selects
+	# BR2_PACKAGE_QT5BASE_GUI (and the qt5declarative modules), so selecting it
+	# from here created a kconfig loop:
 	#   BR2_PACKAGE_MOONLIGHT depends on QT5BASE_GUI
 	#   QT5BASE_GUI is selected by QT5SVG
 	#   QT5SVG is selected by MOONLIGHT     <- cycle
@@ -24,7 +24,6 @@ config BR2_PACKAGE_MOONLIGHT
 	depends on BR2_PACKAGE_QT5DECLARATIVE
 	depends on BR2_PACKAGE_QT5QUICKCONTROLS2
 	depends on BR2_PACKAGE_QT5SVG
-	depends on BR2_PACKAGE_QT5GRAPHICALEFFECTS
 	depends on BR2_PACKAGE_SDL2
 	depends on BR2_PACKAGE_FFMPEG
 	select BR2_PACKAGE_SDL2_TTF

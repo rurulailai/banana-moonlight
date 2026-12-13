@@ -30,7 +30,8 @@ BR2_PACKAGE_QT5BASE_FONTCONFIG=y
 BR2_PACKAGE_QT5DECLARATIVE=y
 BR2_PACKAGE_QT5QUICKCONTROLS2=y
 BR2_PACKAGE_QT5SVG=y
-BR2_PACKAGE_QT5GRAPHICALEFFECTS=y
+# No QtGraphicalEffects: the QML in app/gui never imports it (checked against
+# the v6.2.0 sources), so the module is not built at all.
 
 # --- Video decode: FFmpeg software H.264/HEVC -------------------------------
 # A "depends on" in Config.in and never a "select": SDL2 and FFmpeg select each
