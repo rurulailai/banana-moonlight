@@ -48,16 +48,18 @@ MOONLIGHT_QMAKE_OPTS = \
 	CONFIG+=config_EGL \
 	PREFIX=/usr
 
-# qmake must be pointed at the project file explicitly. With only
+# qmake must be pointed at the project file explicitly: with only
 # CONFIG+=/PREFIX= arguments and no file, qmake (Qt 5.15) prints its usage text
-# and exits 1 - which is exactly how the second CI run failed at
-# .stamp_configured. The search also covers a tarball that unpacks with an extra
-# directory level, and records where it found the project so build/install use
-# the same directory.
+# and exits 1.
+#
+# The project file is looked up by exact name. An earlier version globbed
+# "*.pro" and let `ls` sort the result, so AntiHooking.pro (a Windows-only
+# helper that sits next to moonlight-qt.pro) won and qmake configured the wrong
+# project - which then failed as "No rule to make target 'release'".
 define MOONLIGHT_CONFIGURE_CMDS
-	pro="$$(ls $(@D)/moonlight-qt.pro $(@D)/*.pro $(@D)/*/*.pro 2>/dev/null | head -n1)"; \
+	pro="$$(find $(@D) -maxdepth 3 -name moonlight-qt.pro -print | head -n1)"; \
 	if [ -z "$$pro" ]; then \
-		echo "moonlight: no .pro file found under $(@D)"; \
+		echo "moonlight: moonlight-qt.pro not found under $(@D)"; \
 		ls -la $(@D); \
 		exit 1; \
 	fi; \
@@ -67,10 +69,17 @@ define MOONLIGHT_CONFIGURE_CMDS
 	cd "$$dir" && $(TARGET_MAKE_ENV) $(HOST_DIR)/bin/qmake "$$(basename "$$pro")" $(MOONLIGHT_QMAKE_OPTS)
 endef
 
-# Upstream's root .pro is a SUBDIRS project with debug_and_release; the release
-# target is what their own build scripts run (scripts/build-appimage.sh).
+# Upstream's root .pro is a SUBDIRS project with debug_and_release; their own
+# build scripts run the release target. A plain `make` is the fallback for the
+# case where the generated Makefile has no release target.
 define MOONLIGHT_BUILD_CMDS
-	$(TARGET_MAKE_ENV) $(MAKE) -C "$$(cat $(@D)/.qmake-dir)" release
+	dir="$$(cat $(@D)/.qmake-dir)"; \
+	if grep -qE '^[[:space:]]*release:' "$$dir/Makefile"; then \
+		$(TARGET_MAKE_ENV) $(MAKE) -C "$$dir" release; \
+	else \
+		echo "moonlight: no release target in $$dir/Makefile, using the default one"; \
+		$(TARGET_MAKE_ENV) $(MAKE) -C "$$dir"; \
+	fi
 endef
 
 # Use upstream's install rules instead of copying a guessed binary path: with

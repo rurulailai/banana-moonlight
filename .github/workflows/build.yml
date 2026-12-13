@@ -157,12 +157,38 @@ jobs:
             exit 1
           }
 
+      # Surface the interesting lines on the run page itself, so a failure can be
+      # diagnosed without downloading the whole log artifact.
+      - name: Summarise errors
+        if: failure()
+        working-directory: BananaLinux
+        run: |
+          set -eu
+          log=../build.log
+          [ -f "$log" ] || log=../configure.log
+          if [ ! -f "$log" ]; then
+            echo "no build log was produced"
+            exit 0
+          fi
+          sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^[0-9T:.Z-]*Z //' "$log" \
+            | grep -nE 'error:|Error [0-9]|\*\*\* |undefined reference|No rule to make|fatal error|recursive dependency|not found' \
+            | tail -n 40 > ../errors.txt || true
+          if [ -s ../errors.txt ]; then
+            while IFS= read -r line; do
+              echo "::error::$line"
+            done < ../errors.txt
+          else
+            echo "no error-like lines matched; tail of the log:"
+            tail -n 30 "$log" | sed -e 's/\x1b\[[0-9;]*m//g'
+          fi
+
       - name: Collect artifacts
         if: always()
         run: |
           mkdir -p out
           cp build.log out/ 2>/dev/null || true
           cp configure.log out/ 2>/dev/null || true
+          cp errors.txt out/ 2>/dev/null || true
           cp binary.txt out/ 2>/dev/null || true
           cp "BananaLinux/output/$HANDHELD/.config" out/applied-config 2>/dev/null || true
           if [ "$MODE" = "image" ]; then
