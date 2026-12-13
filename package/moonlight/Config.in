@@ -28,6 +28,11 @@ config BR2_PACKAGE_MOONLIGHT
 	depends on BR2_PACKAGE_FFMPEG
 	select BR2_PACKAGE_SDL2_TTF
 	select BR2_PACKAGE_SDL2_KMSDRM
+	# app/app.pro asks for "libavcodec libavutil libswscale" unconditionally.
+	# Buildroot's BR2_PACKAGE_FFMPEG_SWSCALE has no "default y", so without
+	# this select qmake stops with
+	#   Project ERROR: libswscale development package not found
+	select BR2_PACKAGE_FFMPEG_SWSCALE
 	select BR2_PACKAGE_OPENSSL
 	select BR2_PACKAGE_OPUS
 	select BR2_PACKAGE_LIBDRM

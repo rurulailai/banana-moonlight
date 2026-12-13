@@ -179,6 +179,7 @@ BananaOS 的 Makefile 给了两个现成的抓手，CI 就是照它写的：
 - **`select` 会造出递归依赖。** kconfig 报 `recursive dependency detected` 时，链条是 `MOONLIGHT depends on QT5BASE_GUI` → `QT5BASE_GUI selected by QT5SVG` → `QT5SVG selected by MOONLIGHT`。规则：本包只对“叶子”包用 `select`（opus、openssl、libdrm、sdl2_ttf、sdl2_kmsdrm），凡是自己还会 `select` 本包所依赖项的（qt5svg、qt5graphicaleffects、ffmpeg），一律改成 `depends on` 并在 defconfig 里显式打开。SDL2 与 FFmpeg 之间本来就互相 `select`，所以 FFmpeg 更不能由本包 `select`。
 - **qmake 必须显式给 `.pro` 文件。** 只传 `CONFIG+=...` 和 `PREFIX=` 时，Qt 5.15 的 qmake 会打印用法说明并以 1 退出（CI 里表现为 `.stamp_configured Error 1`，日志只有一大段 usage）。`moonlight.mk` 现在会自己找 `.pro`，把目录记进 `.qmake-dir`，build 和 install 都用同一个目录。
 - **`MoonlightSrc-*.tar.gz` 没有顶层目录，Buildroot 默认解包会毁掉它。** 这个包的条目是 `moonlight-qt.pro`、`app/app.pro`、`globaldefs.pri` 这种形态；Buildroot 的通用解包固定带 `--strip-components=1`，于是 `app/app.pro` 被拍平成 `app.pro`，而单层的 `moonlight-qt.pro` 直接被删空。症状是 `moonlight-qt.pro not found` + 一个看起来正常的目录列表（根目录有 `app.pro`、`wm.cpp`、`backend/`，就是没有 `moonlight-qt.pro`）。`moonlight.mk` 因此自定义了 `MOONLIGHT_EXTRACT_CMDS`，原样解包。
+- **`libswscale` 默认不编。** `app/app.pro` 无条件 `PKGCONFIG += libavcodec libavutil libswscale`，而 Buildroot 的 `BR2_PACKAGE_FFMPEG_SWSCALE` 没有 `default y`，不 `select` 就会在 app 的 qmake 阶段停下：`Project ERROR: libswscale development package not found`。`Config.in` 已 `select` 它。
 
 按可能性排序，仍然可能遇到的是：
 

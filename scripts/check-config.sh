@@ -33,6 +33,7 @@ for sym in \
 	BR2_PACKAGE_SDL2 \
 	BR2_PACKAGE_SDL2_TTF \
 	BR2_PACKAGE_FFMPEG \
+	BR2_PACKAGE_FFMPEG_SWSCALE \
 	BR2_PACKAGE_LIBDRM
 do
 	if grep -q "^${sym}=y$" "$cfg"; then

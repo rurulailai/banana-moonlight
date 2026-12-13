@@ -38,6 +38,9 @@ BR2_PACKAGE_QT5SVG=y
 # other's options in Buildroot 2026.02 (FFMPEG_FFPLAY -> SDL2 -> FFMPEG), so a
 # select from Moonlight produced a kconfig recursive-dependency error.
 BR2_PACKAGE_FFMPEG=y
+# app.pro links libswscale; this option defaults to "n" in Buildroot 2026.02.
+# Config.in selects it as well, the line here is for visibility.
+BR2_PACKAGE_FFMPEG_SWSCALE=y
 
 # --- Moonlight itself (last: its dependencies are set above) ----------------
 BR2_PACKAGE_MOONLIGHT=y
