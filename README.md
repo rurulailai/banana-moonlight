@@ -8,6 +8,19 @@
 
 ---
 
+## 状态
+
+| 里程碑 | 状态 | 证据 |
+|---|---|---|
+| **M0 构建通过** | ✅ 2026-12-13 | CI 运行 #13 / #14 全绿；`make moonlight-rgds` 产出 `target/usr/bin/moonlight`，`file` 判定 AArch64 |
+| M1 真机能起界面 | ⏳ 待真机 | 步骤见 [docs/DEVICE-TEST.md](docs/DEVICE-TEST.md) |
+| M2 软解串流 480p60 | ⏳ 待 M1 | 判定线：`ffmpeg -f null -` 的 speed ≥ 1.6× |
+| M3 体验收尾 | ⏳ | 手柄映射、休眠唤醒、日志落盘 |
+
+M0 期间踩到的构建坑（`BR2_PACKAGE_QT5` 门控、符号名、无顶层目录的 tarball、`libswscale` 默认关闭）都记在第八节，别再踩第二次。
+
+---
+
 ## 一、已核实的事实（不是推测）
 
 从上游 `app/app.pro`、`app/wm.cpp`、`scripts/build-appimage.sh` 与 BananaOS 的 `buildroot/configs/banana_rgds_defconfig` 读出：
@@ -180,6 +193,7 @@ BananaOS 的 Makefile 给了两个现成的抓手，CI 就是照它写的：
 - **qmake 必须显式给 `.pro` 文件。** 只传 `CONFIG+=...` 和 `PREFIX=` 时，Qt 5.15 的 qmake 会打印用法说明并以 1 退出（CI 里表现为 `.stamp_configured Error 1`，日志只有一大段 usage）。`moonlight.mk` 现在会自己找 `.pro`，把目录记进 `.qmake-dir`，build 和 install 都用同一个目录。
 - **`MoonlightSrc-*.tar.gz` 没有顶层目录，Buildroot 默认解包会毁掉它。** 这个包的条目是 `moonlight-qt.pro`、`app/app.pro`、`globaldefs.pri` 这种形态；Buildroot 的通用解包固定带 `--strip-components=1`，于是 `app/app.pro` 被拍平成 `app.pro`，而单层的 `moonlight-qt.pro` 直接被删空。症状是 `moonlight-qt.pro not found` + 一个看起来正常的目录列表（根目录有 `app.pro`、`wm.cpp`、`backend/`，就是没有 `moonlight-qt.pro`）。`moonlight.mk` 因此自定义了 `MOONLIGHT_EXTRACT_CMDS`，原样解包。
 - **`libswscale` 默认不编。** `app/app.pro` 无条件 `PKGCONFIG += libavcodec libavutil libswscale`，而 Buildroot 的 `BR2_PACKAGE_FFMPEG_SWSCALE` 没有 `default y`，不 `select` 就会在 app 的 qmake 阶段停下：`Project ERROR: libswscale development package not found`。`Config.in` 已 `select` 它。
+- **整机镜像的另一道坎：GCC 14 把五类"马虎 C"诊断变成错误。** `mode=image` 第一次跑到 2h24 时挂在 `libretro-tic80`：`vendor/zip/src/zip.c:211: passing argument 2 of 'lstat' from incompatible pointer type`。这不是 Moonlight 的问题，是 BananaOS 的核心集早于 GCC 14。`moonlight.mk` 顶部对整机加了 `-Wno-error=incompatible-pointer-types / int-conversion / implicit-function-declaration / implicit-int / return-mismatch`，只把五类诊断降回警告，核心全部保留。BananaOS 日后升级核心或工具链后可以删掉这一段。
 
 按可能性排序，仍然可能遇到的是：
 

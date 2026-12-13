@@ -6,6 +6,34 @@
 # buildroot/package/moonlight and source its Config.in from buildroot/Config.in
 # (buildroot/external.mk picks up package/*/*.mk automatically).
 #
+# ---------------------------------------------------------------------------
+# GCC 14 workaround for the rest of the image
+#
+# GCC 14 turned five "sloppy C" diagnostics into hard errors by default:
+#   incompatible-pointer-types, int-conversion, implicit-function-declaration,
+#   implicit-int, return-mismatch
+# BananaOS's RetroArch core set predates that and does not compile as-is; the
+# first casualty when building the full image was libretro-tic80:
+#   vendor/zip/src/zip.c:211: error: passing argument 2 of 'lstat' from
+#   incompatible pointer type [-Wincompatible-pointer-types]
+# Disabling cores one by one would be whack-a-mole, and each round of the full
+# image build costs ~2.5 hours. Downgrade only those five diagnostics back to
+# warnings, image-wide, so every core keeps building exactly as it did with the
+# GCC 13 toolchain BananaOS was developed against.
+#
+# This block is scoped to BR2_PACKAGE_MOONLIGHT=y on purpose: remove it once
+# BananaOS itself updates its cores (or its toolchain) and the image builds
+# without it.
+# ---------------------------------------------------------------------------
+ifeq ($(BR2_PACKAGE_MOONLIGHT),y)
+TARGET_CFLAGS += \
+	-Wno-error=incompatible-pointer-types \
+	-Wno-error=int-conversion \
+	-Wno-error=implicit-function-declaration \
+	-Wno-error=implicit-int \
+	-Wno-error=return-mismatch
+endif
+
 # Build notes:
 #  - Upstream supports "no desktop environment" through qmake CONFIG flags only:
 #      embedded  -> EMBEDDED_BUILD      (app/wm.cpp: no WM / DE assumptions)
