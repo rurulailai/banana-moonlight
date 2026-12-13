@@ -21,10 +21,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "package = only Moonlight and its deps; image = full card image"
+        description: "package = only the binary; port = self-contained folder for an already-flashed handheld; image = full card image"
         type: choice
         options:
           - package
+          - port
           - image
         default: package
       handheld:
@@ -157,6 +158,87 @@ jobs:
             exit 1
           }
 
+      # --- mode=port: a self-contained folder for a handheld that is already -----
+      # running BananaOS, so nothing on the read-only root filesystem changes.
+      - name: Assemble port bundle
+        if: env.MODE == 'port'
+        working-directory: BananaLinux
+        run: |
+          set -eu
+          T="output/$HANDHELD/target"
+          OUT="$GITHUB_WORKSPACE/out/port"
+          P="$OUT/moonlight"
+          rm -rf "$OUT"
+          mkdir -p "$P/bin" "$P/lib" "$P/plugins" "$P/qml" "$P/fonts"
+
+          cp "$T/usr/bin/moonlight" "$P/bin/moonlight"
+
+          # Walk the binary's NEEDED list and copy every library the firmware is
+          # not guaranteed to have. Real files named after their SONAME: the card
+          # is exFAT (no symlinks) and the loader asks for libQt5Core.so.5.
+          readelf=$(find "output/$HANDHELD/host/bin" -maxdepth 1 -name '*readelf' -print -quit)
+          [ -n "${readelf:-}" ] || { echo "::error::no aarch64 readelf in the toolchain"; exit 1; }
+
+          # Provided by BananaOS 0.7.0 itself; shipping them would risk mixing
+          # Mesa/SDL versions with the ones the menu and RetroArch use.
+          system_libs=" ld-linux-aarch64.so.1 libc.so.6 libm.so.6 libpthread.so.0
+            libdl.so.2 librt.so.1 libgcc_s.so.1 libstdc++.so.6 libEGL.so.1
+            libGLESv2.so.2 libgbm.so.1 libdrm.so.2 libSDL2-2.0.so.0
+            libSDL2_ttf-2.0.so.0 libssl.so.3 libcrypto.so.3 libz.so.1
+            libpng16.so.16 libfreetype.so.6 libbz2.so.1.0 libexpat.so.1 "
+          system_libs=$(echo $system_libs)   # collapse the line breaks for `case`
+
+          queue=$(mktemp); seen=$(mktemp)
+          "$readelf" -d "$P/bin/moonlight" \
+            | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' > "$queue"
+          while [ -s "$queue" ]; do
+            soname=$(head -n1 "$queue"); sed -i '1d' "$queue"
+            case " $system_libs " in *" $soname "*) continue ;; esac
+            grep -qx "$soname" "$seen" && continue
+            echo "$soname" >> "$seen"
+            src=$(find "$T" -name "$soname" -print -quit)
+            if [ -n "$src" ]; then
+              cp -L "$src" "$P/lib/$soname"
+              "$readelf" -d "$src" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' >> "$queue"
+            else
+              echo "note: $soname missing from the target tree (assumed on the firmware)"
+            fi
+          done
+          rm -f "$queue" "$seen"
+
+          # Qt plugins: copy the whole plugins tree (platforms, egldeviceintegrations,
+          # imageformats, iconengines, platforminputcontexts ...).
+          plugin=$(find "$T" -name 'libqeglfs.so' -print -quit || true)
+          if [ -n "${plugin:-}" ]; then
+            cp -a "$(dirname "$(dirname "$plugin")")/." "$P/plugins/"
+          else
+            echo "::error::libqeglfs.so not found in the target tree"
+            exit 1
+          fi
+
+          # QML modules (QtQuick, QtQuick.Controls 2 ...).
+          qmlroot=$(find "$T" -type d -name QtQuick -print -quit || true)
+          if [ -n "${qmlroot:-}" ]; then
+            cp -a "$(dirname "$qmlroot")/." "$P/qml/"
+          else
+            echo "::error::the QtQuick QML module is not in the target tree"
+            exit 1
+          fi
+
+          # Qt built without fontconfig: give it a flat font directory of its own
+          # (QT_QPA_FONTDIR is not searched recursively).
+          find "$T/usr/share/fonts" -type f \( -name '*.ttf' -o -name '*.otf' \) \
+            -exec cp -L {} "$P/fonts/" \; 2>/dev/null || true
+
+          cp "$GITHUB_WORKSPACE/port/scripts/moonlight-port.sh" "$P/moonlight.sh"
+          chmod +x "$P/moonlight.sh" "$P/bin/moonlight"
+
+          ( cd "$OUT" && zip -q -r -y "$GITHUB_WORKSPACE/moonlight-port.zip" moonlight )
+          echo "bundle size:"
+          du -sh "$P" "$P"/*
+          echo "libraries shipped: $(ls -1 "$P/lib" | wc -l)"
+          ls -1 "$P/lib"
+
       # Surface the real failure. Two traps this step now avoids:
       #  - Qt's configure runs dozens of compile probes that fail by design
       #    (CET, -mrdrnd, gdbus, libudev ...). They are logged with a "> "
@@ -205,6 +287,7 @@ jobs:
           cp errors.txt out/ 2>/dev/null || true
           cp binary.txt out/ 2>/dev/null || true
           cp "BananaLinux/output/$HANDHELD/.config" out/applied-config 2>/dev/null || true
+          cp moonlight-port.zip out/ 2>/dev/null || true
           if [ "$MODE" = "image" ]; then
             cp BananaLinux/output/"$HANDHELD"/images/*.img.gz out/ 2>/dev/null || true
           else

@@ -26,10 +26,11 @@ BR2_PACKAGE_QT5=y
 BR2_PACKAGE_QT5BASE_GUI=y
 BR2_PACKAGE_QT5BASE_EGLFS=y
 BR2_PACKAGE_QT5BASE_OPENGL_ES2=y
-BR2_PACKAGE_QT5BASE_FONTCONFIG=y
 BR2_PACKAGE_QT5DECLARATIVE=y
 BR2_PACKAGE_QT5QUICKCONTROLS2=y
 BR2_PACKAGE_QT5SVG=y
+# Qt without fontconfig needs a font of its own: the bundle ships these.
+BR2_PACKAGE_DEJAVU=y
 # No QtGraphicalEffects: the QML in app/gui never imports it (checked against
 # the v6.2.0 sources), so the module is not built at all.
 

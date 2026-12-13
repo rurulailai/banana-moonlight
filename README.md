@@ -185,6 +185,8 @@ BananaOS 的 Makefile 给了两个现成的抓手，CI 就是照它写的：
 
 `ubuntu-24.04` 的 `/` 只有约 14 GB，Buildroot 装不下。workflow 第一步用 `easimon/maximize-build-space` 把 `/` 长到 `/mnt` 的大盘（约 40–60 GB），之后才 clone。时间上：`package` 冷缓存约 40–70 分钟，`image` 另加内核/U-Boot/RetroArch，2–3 小时；`timeout-minutes: 350` 留了余量，`dl` 和 ccache 都做了缓存，第二次跑会快很多。
 
+镜像大小的参照值：BananaOS 官方 v0.7.0 的 `banana-rgds.img.gz` 是 **176,855,818 B ≈ 169 MiB**（GitHub Release API 的 asset size）。加上 Moonlight（二进制 + Qt5 运行库 + QML 模块，未压缩约 45–55 MB，压缩后约 15–18 MB），预期落在 **185–200 MiB**。如果产物明显超过这个范围，说明有重复内容（例如 Qt5 的 examples/tests 被装进 target），值得回头收紧 `qt5base` 的选项。
+
 ### 第一次跑最可能挂在哪
 
 两次 CI 失败已经有结论，记在这里免得复发：
@@ -206,7 +208,42 @@ BananaOS 的 Makefile 给了两个现成的抓手，CI 就是照它写的：
 
 ---
 
-## 九、分工：只有两件事必须由人来做
+## 九、不重刷固件的做法：port bundle（mode=port）
+
+如果机器上已经跑着官方的 BananaOS，最省事的目标不是"出一张新镜像"，而是**一个自带依赖的文件夹**，放进卡里就能用，系统的只读根分区一个字节都不动。
+
+`mode=port` 产出 `moonlight-port.zip`，解开是：
+
+```
+moonlight/
+├─ moonlight.sh    启动器：设 LD_LIBRARY_PATH / QT_PLUGIN_PATH / QML2_IMPORT_PATH 和环境变量
+├─ bin/moonlight   交叉编译的 AArch64 二进制
+├─ lib/            Qt5 运行库 + libopus（按 SONAME 命名成真实文件，因为卡是 exFAT，没有符号链接）
+├─ plugins/        Qt 平台插件（eglfs 在这里）+ imageformats/iconengines
+└─ qml/            QtQuick / QtQuick.Controls 2 的 QML 模块
+```
+
+**它不带什么**：FFmpeg、SDL2、SDL2_ttf、Mesa（libEGL/libGLESv2/libgbm）、libdrm、OpenSSL——这些 BananaOS 本来就有（RetroArch 在用），从固件里取。
+
+**代价**：依赖固件的库版本。二进制是用 Buildroot 2026.02.3 + GCC 14.3 的 sysroot 编的，所以设备上跑 0.7.0（同一 Buildroot）最稳；更老的固件可能要重新编。
+
+安装：
+
+```sh
+# 把 moonlight/ 整个文件夹放到卡上 ports 目录（以卡上 banana/README.txt 的列表为准）
+# 然后
+sh ports/moonlight/moonlight.sh
+# 或者带调试输出
+MOONLIGHT_DEBUG=1 sh ports/moonlight/moonlight.sh
+```
+
+日志和配置写在 `/data/moonlight/`（可用 `MOONLIGHT_DATA=/somewhere` 改）。
+
+> 注意：这份产物看起来比 AppImage 大（约 40–50 MB 解压后），因为 Qt5 只有 Moonlight 一个用户，没法像系统镜像那样"摊薄"。它换来的是：不进固件、可整包替换、坏了删掉文件夹就恢复。
+
+---
+
+## 十、分工：只有两件事必须由人来做
 
 TLS 握手在这个会话的 shell 里必然失败（沙箱受限令牌拿不到 Windows 凭据存储，报错 `No credentials are available in the security package`），所以**任何联网、推仓库、下载产物的动作都得你在普通终端或浏览器里做**。其余全部由我处理。
 
